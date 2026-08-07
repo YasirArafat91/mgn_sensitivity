@@ -1,0 +1,46 @@
+Paired two-tailed t-test, consecutive k values and vs. mesh baseline, per dataset (field: mean_rel_l2)
+======================================================================
+
+Airfoil:
+  k=3 vs k=6: t=3.622, p=0.0685 [ns]  (n=3 seeds)
+  k=6 vs k=9: t=-0.852, p=0.4839 [ns]  (n=3 seeds)
+  k=9 vs k=12: t=1.059, p=0.4005 [ns]  (n=3 seeds)
+  k=12 vs k=16: t=-1.304, p=0.3221 [ns]  (n=3 seeds)
+  k=3 vs mesh: t=2.740, p=0.2228 [ns]  (n=2 seeds)
+  k=6 vs mesh: t=1.015, p=0.4952 [ns]  (n=2 seeds)
+  k=9 vs mesh: t=1.015, p=0.4954 [ns]  (n=2 seeds)
+  k=12 vs mesh: t=-0.993, p=0.5022 [ns]  (n=2 seeds)
+  k=16 vs mesh: t=1.104, p=0.4684 [ns]  (n=2 seeds)
+
+Cylinder Flow:
+  k=3 vs k=6: t=4.851, p=0.0400 [*]  (n=3 seeds)
+  k=6 vs k=9: t=-1.644, p=0.2418 [ns]  (n=3 seeds)
+  k=9 vs k=12: t=-0.983, p=0.4292 [ns]  (n=3 seeds)
+  k=12 vs k=16: t=0.229, p=0.8403 [ns]  (n=3 seeds)
+  k=3 vs mesh: t=2.698, p=0.2260 [ns]  (n=2 seeds)
+  k=6 vs mesh: t=1.009, p=0.4970 [ns]  (n=2 seeds)
+  k=9 vs mesh: t=0.879, p=0.5410 [ns]  (n=2 seeds)
+  k=12 vs mesh: t=1.081, p=0.4754 [ns]  (n=2 seeds)
+  k=16 vs mesh: t=5.241, p=0.1200 [ns]  (n=2 seeds)
+
+Deforming Plate:
+  k=3 vs k=6: t=0.214, p=0.8502 [ns]  (n=3 seeds)
+  k=6 vs k=9: t=-0.687, p=0.5632 [ns]  (n=3 seeds)
+  k=9 vs k=12: t=-1.002, p=0.4217 [ns]  (n=3 seeds)
+  k=12 vs k=16: t=1.376, p=0.3026 [ns]  (n=3 seeds)
+  k=3 vs mesh: t=17.592, p=0.0361 [*]  (n=2 seeds)
+  k=6 vs mesh: t=0.851, p=0.5510 [ns]  (n=2 seeds)
+  k=9 vs mesh: t=71.972, p=0.0088 [***]  (n=2 seeds)
+  k=12 vs mesh: t=1.143, p=0.4575 [ns]  (n=2 seeds)
+  k=16 vs mesh: t=12.621, p=0.0503 [ns]  (n=2 seeds)
+
+Flag Simple:
+  k=3 vs k=6: t=0.986, p=0.4282 [ns]  (n=3 seeds)
+  k=6 vs k=9: t=0.611, p=0.6033 [ns]  (n=3 seeds)
+  k=9 vs k=12: t=0.166, p=0.8835 [ns]  (n=3 seeds)
+  k=12 vs k=16: t=0.063, p=0.9552 [ns]  (n=3 seeds)
+  k=3 vs mesh: t=1.483, p=0.3778 [ns]  (n=2 seeds)
+  k=6 vs mesh: t=-0.471, p=0.7198 [ns]  (n=2 seeds)
+  k=9 vs mesh: t=-1.029, p=0.4909 [ns]  (n=2 seeds)
+  k=12 vs mesh: t=-0.779, p=0.5786 [ns]  (n=2 seeds)
+  k=16 vs mesh: t=-0.597, p=0.6572 [ns]  (n=2 seeds)

@@ -1,0 +1,735 @@
+<title>MeshGraphNet — Encode · Process · Decode</title>
+<style>
+  :root {
+    --paper:   #EEF2F0;
+    --panel:   #E1E8E5;
+    --panel-2: #D5DEDA;
+    --ink:     #17211F;
+    --ink-2:   #48534F;
+    --line:    #9FB3AC;
+    --line-2:  #C3D0CA;
+    --teal:    #2B6D65;
+    --teal-ink:#0F3B36;
+    --amber:   #A8701F;
+    --amber-ink:#5C3B0D;
+    --good:    #2F7A4F;
+
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper:   #101413;
+      --panel:   #1A211F;
+      --panel-2: #212A27;
+      --ink:     #E8EDEA;
+      --ink-2:   #A7B5AF;
+      --line:    #34423D;
+      --line-2:  #29332F;
+      --teal:    #6BC7BA;
+      --teal-ink:#DCF3EE;
+      --amber:   #E3A855;
+      --amber-ink:#F7E3C4;
+      --good:    #6FCB93;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper:   #101413;
+    --panel:   #1A211F;
+    --panel-2: #212A27;
+    --ink:     #E8EDEA;
+    --ink-2:   #A7B5AF;
+    --line:    #34423D;
+    --line-2:  #29332F;
+    --teal:    #6BC7BA;
+    --teal-ink:#DCF3EE;
+    --amber:   #E3A855;
+    --amber-ink:#F7E3C4;
+    --good:    #6FCB93;
+  }
+  :root[data-theme="light"] {
+    --paper:   #EEF2F0;
+    --panel:   #E1E8E5;
+    --panel-2: #D5DEDA;
+    --ink:     #17211F;
+    --ink-2:   #48534F;
+    --line:    #9FB3AC;
+    --line-2:  #C3D0CA;
+    --teal:    #2B6D65;
+    --teal-ink:#0F3B36;
+    --amber:   #A8701F;
+    --amber-ink:#5C3B0D;
+    --good:    #2F7A4F;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(var(--line-2) 0.6px, transparent 0.6px) 0 0/22px 22px,
+      var(--paper);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15.5px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 56px 28px 80px;
+  }
+
+  ::selection { background: var(--teal); color: var(--paper); }
+
+  a { color: var(--teal); }
+  a:focus-visible, button:focus-visible, [tabindex]:focus-visible {
+    outline: 2px solid var(--teal);
+    outline-offset: 3px;
+  }
+
+  /* ---------- header ---------- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--teal-ink);
+    background: color-mix(in srgb, var(--teal) 16%, transparent);
+    display: inline-block;
+    padding: 4px 9px;
+    border-radius: 3px;
+    margin: 0 0 18px;
+  }
+
+  h1 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: clamp(28px, 4vw, 40px);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    margin: 0 0 14px;
+    text-wrap: balance;
+  }
+
+  .lede {
+    max-width: 62ch;
+    color: var(--ink-2);
+    font-size: 16px;
+    margin: 0 0 28px;
+  }
+  .lede code { color: var(--ink); }
+
+  code, .mono {
+    font-family: var(--mono);
+    font-size: 0.92em;
+  }
+
+  .stat-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding-top: 22px;
+    border-top: 1px solid var(--line);
+  }
+  .stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    min-width: 108px;
+  }
+  .stat .v {
+    font-family: var(--mono);
+    font-size: 16px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat .k {
+    font-size: 11px;
+    color: var(--ink-2);
+    letter-spacing: 0.02em;
+  }
+
+  /* ---------- section scaffolding ---------- */
+  section { margin-top: 56px; }
+
+  .section-label {
+    font-family: var(--serif);
+    font-size: 21px;
+    font-weight: 500;
+    margin: 0 0 6px;
+    letter-spacing: -0.005em;
+  }
+  .section-note {
+    color: var(--ink-2);
+    font-size: 13.5px;
+    margin: 0 0 20px;
+    max-width: 68ch;
+  }
+  .section-note code { color: var(--ink); }
+
+  /* ---------- pipeline strip ---------- */
+  .pipeline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0;
+    overflow-x: auto;
+    padding: 4px 0 10px;
+  }
+  .chip {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    white-space: nowrap;
+    padding: 8px 13px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel);
+    flex: 0 0 auto;
+  }
+  .chip.strong {
+    border-color: var(--teal);
+    color: var(--teal-ink);
+    background: color-mix(in srgb, var(--teal) 14%, var(--panel));
+    font-weight: 600;
+  }
+  .arrow-h {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 16px;
+    color: var(--ink-2);
+  }
+  .arrow-h svg { display: block; }
+
+  /* ---------- encode-process-decode diagram ---------- */
+  .diagram-scroll { overflow-x: auto; padding-bottom: 6px; }
+  .epd {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    min-width: 900px;
+    padding: 6px 2px 18px;
+  }
+  .stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    width: 148px;
+    text-align: center;
+  }
+  .stage-box {
+    width: 100%;
+    border-radius: 8px;
+    padding: 14px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    justify-content: center;
+    min-height: 92px;
+  }
+  .stage-box.data {
+    background: var(--panel);
+    border: 1.5px solid var(--line);
+  }
+  .stage-box.learned {
+    background: color-mix(in srgb, var(--amber) 15%, var(--panel));
+    border: 1.5px solid var(--amber);
+  }
+  .stage-box.fixed {
+    background: var(--panel);
+    border: 1.5px dashed var(--line);
+  }
+  .stage-title {
+    font-weight: 600;
+    font-size: 13px;
+  }
+  .stage-shape {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink-2);
+  }
+  .stage-sub {
+    font-size: 10.5px;
+    color: var(--ink-2);
+    letter-spacing: 0.02em;
+  }
+  .stage-tag {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-2);
+  }
+
+  .connector {
+    flex: 0 0 auto;
+    width: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--ink-2);
+    align-self: center;
+    margin-top: -30px;
+  }
+
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .loop-badge {
+    position: relative;
+  }
+  .loop-badge .ring {
+    position: absolute;
+    top: -11px;
+    right: -6px;
+    background: var(--teal);
+    color: var(--paper);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+  .loop-arc {
+    display: block;
+    margin: -2px auto 0;
+    color: var(--teal);
+  }
+
+  /* ---------- block detail ---------- */
+  .block-detail {
+    display: grid;
+    grid-template-columns: 1.3fr 1fr;
+    gap: 28px;
+    align-items: start;
+  }
+  @media (max-width: 720px) {
+    .block-detail { grid-template-columns: 1fr; }
+  }
+  .eq-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 20px 22px;
+  }
+  .eq-line {
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.9;
+    white-space: pre-wrap;
+  }
+  .eq-line .fn { color: var(--amber-ink); }
+  .eq-line .op { color: var(--teal-ink); }
+  .eq-step {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-2);
+    margin: 16px 0 6px;
+  }
+  .eq-step:first-child { margin-top: 0; }
+
+  .mini-graph-card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+  .mini-graph-card svg { width: 100%; max-width: 240px; height: auto; }
+  .mini-caption {
+    font-size: 12px;
+    color: var(--ink-2);
+    text-align: center;
+    max-width: 30ch;
+  }
+
+  /* ---------- legend ---------- */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    padding: 14px 18px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: 12.5px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 8px; }
+  .swatch {
+    width: 16px; height: 16px; border-radius: 4px; flex: 0 0 auto;
+  }
+  .swatch.learned { background: color-mix(in srgb, var(--amber) 30%, var(--panel)); border: 1.5px solid var(--amber); }
+  .swatch.fixed   { background: var(--panel); border: 1.5px dashed var(--line-2); }
+  .swatch.data    { background: var(--panel); border: 1.5px solid var(--line); }
+  .swatch.residual{ background: var(--teal); border-radius: 50%; }
+
+  /* ---------- downstream branches ---------- */
+  .branches {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+  @media (max-width: 640px) {
+    .branches { grid-template-columns: 1fr; }
+  }
+  .branch-card {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 16px 18px;
+    background: var(--panel);
+  }
+  .branch-card h3 {
+    margin: 0 0 8px;
+    font-size: 14px;
+    font-family: var(--sans);
+    font-weight: 600;
+  }
+  .branch-card .datasets {
+    font-size: 11.5px;
+    color: var(--ink-2);
+    margin: 0 0 10px;
+  }
+  .branch-card .formula {
+    font-family: var(--mono);
+    font-size: 13px;
+    background: var(--panel-2);
+    border-radius: 6px;
+    padding: 10px 12px;
+    line-height: 1.7;
+  }
+
+  /* ---------- tables ---------- */
+  .table-wrap { overflow-x: auto; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    min-width: 560px;
+    font-size: 13px;
+  }
+  caption {
+    text-align: left;
+    font-size: 12px;
+    color: var(--ink-2);
+    padding-bottom: 8px;
+  }
+  th, td {
+    text-align: left;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line-2);
+    font-variant-numeric: tabular-nums;
+  }
+  th {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--ink-2);
+    font-weight: 600;
+    border-bottom: 1.5px solid var(--line);
+  }
+  td.mono, th.mono { font-family: var(--mono); }
+  tbody tr:hover { background: var(--panel); }
+  .tables-grid {
+    display: grid;
+    gap: 40px;
+  }
+
+  /* ---------- footer ---------- */
+  footer {
+    margin-top: 64px;
+    padding-top: 22px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+  }
+  footer code { color: var(--ink); }
+</style>
+
+<div class="page">
+
+  <header>
+    <span class="eyebrow">Model architecture · src/model.py</span>
+    <h1>MeshGraphNet — Encode · Process · Decode</h1>
+    <p class="lede">
+      The learned model used across every run of the k-NN connectivity sensitivity study.
+      Its architecture is held fixed at <code>k ∈ {3, 6, 9, 12, 16}</code> — only the graph
+      construction upstream (<code>src/graph_builder.py</code>) changes, which is what makes
+      this a controlled study of connectivity rather than a study of model capacity.
+    </p>
+    <div class="stat-row">
+      <div class="stat"><span class="v">≈2.33M</span><span class="k">parameters</span></div>
+      <div class="stat"><span class="v">128</span><span class="k">latent size L</span></div>
+      <div class="stat"><span class="v">×15</span><span class="k">processor steps</span></div>
+      <div class="stat"><span class="v">2</span><span class="k">MLP hidden layers</span></div>
+      <div class="stat"><span class="v">1</span><span class="k">edge set (k-NN)</span></div>
+    </div>
+  </header>
+
+  <section aria-label="System pipeline overview">
+    <h2 class="section-label">System pipeline</h2>
+    <p class="section-note">
+      The independent variable of the study — connectivity <code>k</code> — enters at the
+      second stage. Everything from <em>MeshGraphNet</em> onward is identical regardless of
+      which <code>k</code> produced the edges.
+    </p>
+    <div class="pipeline">
+      <span class="chip">MeshDataset<br /><span class="mono" style="font-size:10.5px">TFRecord → tensors</span></span>
+      <span class="arrow-h">
+        <svg viewBox="0 0 34 16" fill="none"><line x1="0" y1="8" x2="26" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M22 3 L29 8 L22 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="chip strong">GraphBuilder<br /><span class="mono" style="font-size:10.5px">k-NN, k∈{3,6,9,12,16}</span></span>
+      <span class="arrow-h">
+        <svg viewBox="0 0 34 16" fill="none"><line x1="0" y1="8" x2="26" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M22 3 L29 8 L22 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="chip">MeshGraphNet<br /><span class="mono" style="font-size:10.5px">Encode·Process·Decode</span></span>
+      <span class="arrow-h">
+        <svg viewBox="0 0 34 16" fill="none"><line x1="0" y1="8" x2="26" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M22 3 L29 8 L22 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="chip">Normalizer⁻¹<br /><span class="mono" style="font-size:10.5px">→ physical Δ</span></span>
+      <span class="arrow-h">
+        <svg viewBox="0 0 34 16" fill="none"><line x1="0" y1="8" x2="26" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M22 3 L29 8 L22 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="chip">Integration<br /><span class="mono" style="font-size:10.5px">CFD / Verlet</span></span>
+      <span class="arrow-h">
+        <svg viewBox="0 0 34 16" fill="none"><line x1="0" y1="8" x2="26" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M22 3 L29 8 L22 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+      </span>
+      <span class="chip">Loss / Rollout RMSE</span>
+    </div>
+  </section>
+
+  <section aria-label="Encode Process Decode architecture">
+    <h2 class="section-label">Inside MeshGraphNet</h2>
+    <p class="section-note">
+      Node and edge features are online-normalized, embedded to latent size
+      <code>L=128</code>, passed through 15 rounds of message passing, then decoded back to
+      a per-node delta. <code>F</code>, <code>D</code> and <code>O</code> vary by dataset —
+      see the table below.
+    </p>
+    <div class="diagram-scroll">
+      <div class="epd">
+
+        <div class="stage">
+          <span class="stage-tag">input</span>
+          <div class="stage-box data">
+            <span class="stage-title">Node / edge tensors</span>
+            <span class="stage-shape">[N,F] · [E,D]</span>
+          </div>
+        </div>
+
+        <div class="connector">
+          <svg width="30" height="16" viewBox="0 0 30 16" fill="none"><line x1="0" y1="8" x2="22" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M18 3 L25 8 L18 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+        </div>
+
+        <div class="stage">
+          <span class="stage-tag">fixed op</span>
+          <div class="stage-box fixed">
+            <span class="stage-title">Online Normalizer</span>
+            <span class="stage-shape">(x−μ)/σ</span>
+            <span class="stage-sub">running mean/std, node + edge</span>
+          </div>
+        </div>
+
+        <div class="connector">
+          <svg width="30" height="16" viewBox="0 0 30 16" fill="none"><line x1="0" y1="8" x2="22" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M18 3 L25 8 L18 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+        </div>
+
+        <div class="stage">
+          <span class="stage-tag">encoder — learned</span>
+          <div class="stack">
+            <div class="stage-box learned" style="min-height:40px;">
+              <span class="stage-title" style="font-size:12px;">Node MLP</span>
+              <span class="stage-shape" style="font-size:10.5px;">F → 128</span>
+            </div>
+            <div class="stage-box learned" style="min-height:40px;">
+              <span class="stage-title" style="font-size:12px;">Edge MLP</span>
+              <span class="stage-shape" style="font-size:10.5px;">D → 128</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="connector">
+          <svg width="30" height="16" viewBox="0 0 30 16" fill="none"><line x1="0" y1="8" x2="22" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M18 3 L25 8 L18 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+        </div>
+
+        <div class="stage">
+          <span class="stage-tag">processor — learned</span>
+          <div class="stage-box learned loop-badge">
+            <span class="ring">×15</span>
+            <span class="stage-title">GraphNetBlock</span>
+            <span class="stage-shape">v,e → v′,e′</span>
+            <span class="stage-sub">independent weights / step</span>
+          </div>
+          <svg class="loop-arc" width="60" height="20" viewBox="0 0 60 20" fill="none">
+            <path d="M8 4 C -4 16, 24 20, 30 10 C 36 20, 64 16, 52 4" stroke="currentColor" stroke-width="1.3" fill="none"/>
+            <path d="M48 2 L53 4 L50 9" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linejoin="round"/>
+          </svg>
+        </div>
+
+        <div class="connector">
+          <svg width="30" height="16" viewBox="0 0 30 16" fill="none"><line x1="0" y1="8" x2="22" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M18 3 L25 8 L18 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+        </div>
+
+        <div class="stage">
+          <span class="stage-tag">decoder — learned</span>
+          <div class="stage-box learned">
+            <span class="stage-title">Node MLP</span>
+            <span class="stage-shape">128 → O</span>
+            <span class="stage-sub">no LayerNorm</span>
+          </div>
+        </div>
+
+        <div class="connector">
+          <svg width="30" height="16" viewBox="0 0 30 16" fill="none"><line x1="0" y1="8" x2="22" y2="8" stroke="currentColor" stroke-width="1.4"/><path d="M18 3 L25 8 L18 13" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></svg>
+        </div>
+
+        <div class="stage">
+          <span class="stage-tag">output</span>
+          <div class="stage-box data">
+            <span class="stage-title">Δ (normalized)</span>
+            <span class="stage-shape">[N,O]</span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </section>
+
+  <section class="block-detail" aria-label="GraphNetBlock internals">
+    <div>
+      <h2 class="section-label">Inside one GraphNetBlock</h2>
+      <p class="section-note">Runs 15 times with independent weights per step (residual at every step, so depth cannot degrade signal).</p>
+      <div class="eq-card">
+        <div class="eq-step">1 · edge update, per edge set</div>
+        <div class="eq-line"><span class="fn">e'</span> = EdgeMLP( concat[ v[src], v[dst], e ] ) <span class="op">+ e</span></div>
+        <div class="eq-step">2 · aggregate</div>
+        <div class="eq-line">agg = scatter_add( <span class="fn">e'</span>, index=dst )   <span class="mono" style="font-size:11px;color:var(--ink-2)">// per receiver node</span></div>
+        <div class="eq-step">3 · node update</div>
+        <div class="eq-line"><span class="fn">v'</span> = NodeMLP( concat[ v, agg ] ) <span class="op">+ v</span></div>
+      </div>
+    </div>
+    <div class="mini-graph-card">
+      <svg viewBox="0 0 220 170" fill="none">
+        <line x1="110" y1="85" x2="40" y2="30" stroke="var(--teal)" stroke-width="1.6"/>
+        <line x1="110" y1="85" x2="180" y2="30" stroke="var(--teal)" stroke-width="1.6"/>
+        <line x1="110" y1="85" x2="40" y2="140" stroke="var(--teal)" stroke-width="1.6"/>
+        <line x1="110" y1="85" x2="180" y2="140" stroke="var(--teal)" stroke-width="1.6"/>
+        <circle cx="40" cy="30" r="9" fill="var(--panel)" stroke="var(--line)" stroke-width="1.4"/>
+        <circle cx="180" cy="30" r="9" fill="var(--panel)" stroke="var(--line)" stroke-width="1.4"/>
+        <circle cx="40" cy="140" r="9" fill="var(--panel)" stroke="var(--line)" stroke-width="1.4"/>
+        <circle cx="180" cy="140" r="9" fill="var(--panel)" stroke="var(--line)" stroke-width="1.4"/>
+        <circle cx="110" cy="85" r="13" fill="color-mix(in srgb, var(--amber) 25%, var(--panel))" stroke="var(--amber)" stroke-width="1.8"/>
+        <text x="110" y="89" text-anchor="middle" font-family="ui-monospace, monospace" font-size="10" fill="var(--amber-ink)">v</text>
+      </svg>
+      <p class="mini-caption">Every node aggregates messages from its k-NN neighbors each step — receptive field grows by one hop per step, ×15 total.</p>
+    </div>
+  </section>
+
+  <section aria-label="Legend">
+    <div class="legend">
+      <div class="legend-item"><span class="swatch learned"></span> Learned MLP</div>
+      <div class="legend-item"><span class="swatch fixed"></span> Fixed op (no parameters)</div>
+      <div class="legend-item"><span class="swatch data"></span> Data tensor</div>
+      <div class="legend-item"><span class="swatch residual"></span> Residual add</div>
+    </div>
+  </section>
+
+  <section aria-label="Downstream integration">
+    <h2 class="section-label">Downstream: physical integration</h2>
+    <p class="section-note">
+      Outside the model, <code>src/evaluate.py::evaluate_rollout</code> denormalizes the
+      predicted delta and integrates it — the formula depends on target type, not on
+      connectivity.
+    </p>
+    <div class="branches">
+      <div class="branch-card">
+        <h3>Velocity update</h3>
+        <p class="datasets">airfoil · cylinder_flow — steady / transient CFD</p>
+        <div class="formula">v[t+1] = v[t] + Δv</div>
+      </div>
+      <div class="branch-card">
+        <h3>Verlet update</h3>
+        <p class="datasets">flag_simple · deforming_plate — cloth / solid mechanics</p>
+        <div class="formula">x[t+1] = 2·x[t] − x[t−1] + Δa</div>
+      </div>
+    </div>
+  </section>
+
+  <section aria-label="Per-dataset dimensions">
+    <div class="tables-grid">
+      <div>
+        <h2 class="section-label">Per-dataset I/O sizes</h2>
+        <p class="section-note">Node input = dynamic field + 9-D node-type one-hot. Edge input = relative position + Euclidean norm.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Dataset</th><th class="mono">F (node in)</th><th class="mono">D (edge in)</th><th class="mono">O (output)</th><th>Target</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>airfoil</td><td class="mono">11</td><td class="mono">3</td><td class="mono">2</td><td>velocity change</td></tr>
+              <tr><td>cylinder_flow</td><td class="mono">11</td><td class="mono">3</td><td class="mono">2</td><td>velocity change</td></tr>
+              <tr><td>flag_simple</td><td class="mono">12</td><td class="mono">3</td><td class="mono">3</td><td>acceleration (Verlet)</td></tr>
+              <tr><td>deforming_plate</td><td class="mono">12</td><td class="mono">4</td><td class="mono">3</td><td>acceleration (Verlet)</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div>
+        <h2 class="section-label">Hyperparameters</h2>
+        <p class="section-note"><code>configs/base.yaml</code> — identical across every k and dataset in the sweep.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
+            <tbody>
+              <tr><td>Message passing steps</td><td class="mono">15</td></tr>
+              <tr><td>Latent size</td><td class="mono">128</td></tr>
+              <tr><td>MLP hidden layers</td><td class="mono">2</td></tr>
+              <tr><td>Learning rate</td><td class="mono">1e-4</td></tr>
+              <tr><td>LR decay</td><td class="mono">×0.1 / 5,000,000 steps</td></tr>
+              <tr><td>Total steps (full run)</td><td class="mono">1,000,000</td></tr>
+              <tr><td>Gradient clip</td><td class="mono">1.0</td></tr>
+              <tr><td>Batch size</td><td class="mono">1 graph / step</td></tr>
+              <tr><td>Precision</td><td class="mono">fp16 AMP (CUDA)</td></tr>
+              <tr><td>Rollout steps (eval)</td><td class="mono">50</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <p>
+      <strong>Training noise</strong> (<code>src/dataset.py::_apply_noise</code>, train split
+      only) — CFD family: <code>scale=0.02, γ=1.0</code> on velocity ·
+      cloth/solid family: <code>scale=0.003, γ=0.1</code> on world_pos. Zeroed at non-NORMAL
+      nodes; ports DeepMind's <code>split_and_preprocess</code>.
+    </p>
+    <p>
+      Loss is masked to <code>NORMAL(0)</code> and <code>OUTFLOW(5)</code> nodes only
+      (<code>src/train.py::_compute_loss</code>). Architecture is a faithful PyTorch port of
+      DeepMind's <code>meshgraphnets/core_model.py</code> (<code>EncodeProcessDecode</code>),
+      with dataset-specific I/O from <code>cfd_model.py</code> / <code>cloth_model.py</code>.
+    </p>
+  </footer>
+
+</div>

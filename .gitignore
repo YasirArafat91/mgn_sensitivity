@@ -16,6 +16,7 @@
 !src/
 !/configs/
 !/results/
+!figures/
 !/README.md
 !/requirements.txt
 !/.gitignore
