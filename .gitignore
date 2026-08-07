@@ -13,6 +13,7 @@
 
 # ... then re-include the allow-listed paths.
 !/scripts/
+!src/
 !/configs/
 !/results/
 !/README.md
