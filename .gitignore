@@ -1,0 +1,68 @@
+# =============================================================================
+# Whitelist policy — only these are tracked:
+#   scripts/          training, eval, analysis, t-test code
+#   configs/           hyperparameters per dataset/k
+#   results/           aggregated CSVs matching paper tables
+#   README.md          setup + reproduction instructions
+#   requirements.txt
+# Everything else is ignored.
+# =============================================================================
+
+# Ignore every top-level entry by default ...
+/*
+
+# ... then re-include the allow-listed paths.
+!/scripts/
+!/configs/
+!/results/
+!/README.md
+!/requirements.txt
+!/.gitignore
+
+# -------------------------------------------------------------------------
+# Within results/: keep only the aggregated paper-table CSVs — not the raw
+# per-run outputs (checkpoints, history.json, logs), which are regenerated
+# by re-running the sweep, not something to version.
+# -------------------------------------------------------------------------
+results/connectivity/
+
+# -------------------------------------------------------------------------
+# Never track these, even inside the allow-listed directories.
+# -------------------------------------------------------------------------
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.ipynb_checkpoints/
+
+# Model / dataset binaries
+*.tar
+*.tar.gz
+*.tgz
+*.gz
+*.bz2
+*.7z
+*.rar
+*.pt
+*.pth
+*.pth.tar
+*.ckpt
+*.h5
+*.pb
+*.tfrecord
+*.tfrecords
+*.npy
+*.npz
+
+# Logs
+*.log
+slurm-*.out
+slurm-*.err
+
+# OS / editor cruft
+.DS_Store
+Thumbs.db
+*~
+*.swp
+*.swo

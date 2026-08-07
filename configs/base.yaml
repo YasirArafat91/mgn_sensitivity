@@ -1,0 +1,37 @@
+# Base configuration for the MeshGraphNet connectivity sensitivity study.
+# Architecture mirrors meshgraphnets/core_model.py (EncodeProcessDecode).
+
+model:
+  # ---- EncodeProcessDecode (core_model.py) ----
+  message_passing_steps: 15        # K GraphNetBlock iterations
+  latent_size: 128                 # L: hidden dim in all MLPs
+  num_mlp_layers: 2                # hidden layers per MLP block
+                                   # → MLP widths = [L]*num_mlp_layers + [L_out]
+                                   # matches EncodeProcessDecode._make_mlp
+  output_size: null                # overridden per dataset in run_connectivity.py
+
+  # ---- OnlineNormalizer (normalization.py) ----
+  use_normalizer: true             # online per-feature mean/std on node & edge inputs
+  max_accumulations: 1000000       # stop accumulating after 1M steps (matches original)
+  std_epsilon: 1.0e-8              # floor on std to avoid division by zero
+
+training:
+  batch_size: 1
+  optimizer: adam
+  lr: 1.0e-4
+  lr_decay_factor: 0.1
+  lr_decay_steps: 5000000
+  total_steps: 1000000             # set 10_000_000 for full paper runs
+  gradient_clip: 1.0
+  log_every: 1000
+  eval_every: 10000
+  save_every: 50000
+  num_seeds: 3                     # seeds 0, 1, 2
+  use_amp: true                    # Automatic Mixed Precision (GPU only; ignored on CPU)
+
+evaluation:
+  rollout_steps: 50
+  max_eval_samples: 50
+  metrics:
+    - rmse
+    - relative_l2
