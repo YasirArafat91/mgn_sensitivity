@@ -1,0 +1,9 @@
+{
+  "k": null,
+  "dataset": "flag_simple",
+  "num_nodes": 1579,
+  "num_edges": 9212,
+  "density": 5.8340721975934136,
+  "avg_degree": 5.834072113037109,
+  "max_degree": 10
+}

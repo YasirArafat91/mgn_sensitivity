@@ -1,261 +1,239 @@
-# Sensitivity of MeshGraphNet to Graph Connectivity in Engineering Simulation
-## LoG 2026 Conference
+# How Much Connectivity Does MeshGraphNet Need? Revisiting k-NN Graph Construction
 
-Research question: does increasing k-NN connectivity (k = 3, 6, 9, 12, 16) monotonically
-improve accuracy, or is there a sweet spot — and does the answer differ between
-steady-state CFD (Airfoil), transient fluid flow (CylinderFlow), and cloth dynamics
-(FlagSimple)?
+Code, configurations and aggregated results for the IDA 2027 paper
+*"How Much Connectivity Does MeshGraphNet Need? Revisiting k-NN Graph Construction"*
+(Springer LNCS).
 
----
-run_full_sweep_slurm.sh Sequential on 1 GPU~72 hrs GPUs are scarce
-run_slurm.sh 60 parallel GPUs~1 hr GPUs are available  Full sweep (parallel)
+MeshGraphNets (MGN) pass messages along the edges of a simulation mesh. When no
+suitable mesh is available, practitioners often substitute k-nearest-neighbor
+(k-NN) graphs built from node positions. This repository measures the effect of
+that choice. It compares k-NN connectivity for **k ∈ {3, 6, 9, 12, 16}** with the
+**native mesh** on four public MeshGraphNets benchmarks: compressible flow
+(Airfoil), incompressible flow (CylinderFlow), solid mechanics (DeformingPlate)
+and cloth (FlagSimple). The comparison covers rollout error, peak GPU memory and
+training step time. In total there are **72 training runs**
+(4 datasets × 6 connectivity conditions × 3 seeds).
 
-## Environment
+### Key findings
 
-| Component | Version |
-|-----------|---------|
-| Python | 3.11.15 |
-| PyTorch | 2.12.1+cu130 |
-| CUDA | 13.0 |
-| TensorFlow (CPU) | 2.21.0 (TFRecord I/O only) |
-| SciPy | 1.17.1 |
-| NumPy | 2.4.6 |
-| PyYAML | 6.0.3 |
-| Conda env | `mgn_sensitivity` |
-
-Tested on: NVIDIA GeForce RTX 3060 (12.5 GB VRAM), driver 595.71.05.
-
-> **Note:** Triton is intentionally **not** installed. The training loop runs in
-> PyTorch eager mode (`TORCHDYNAMO_DISABLE=1`). Triton 3.7.1 crashes at import
-> time when `tensorflow-cpu` is already loaded in the same process.
+- Error drops from k = 3 to k = 6 on every dataset. Very sparse graphs should be avoided.
+- On Airfoil (the largest mesh), error keeps falling up to k = 16: 21% below the
+  mesh baseline, at 2.4× its memory.
+- On the three smaller meshes, k > 6 does not improve consistently. Seed variance
+  is about twice the connectivity effect.
+- At matched average degree, k-NN and mesh graphs show no detectable difference (p ≥ 0.55).
+- Recommendation: when no mesh is available, choose k close to the native mesh
+  degree (k ≈ 6–9). Increase k on large meshes only when the accuracy gain
+  justifies the memory cost.
 
 ---
 
-## Project structure
+## Results at a glance
+
+Mean relative ℓ2 rollout error (50 steps) ± std over 3 seeds, from
+[`results/aggregated.csv`](results/aggregated.csv):
+
+| Dataset | k = 3 | k = 6 | k = 9 | k = 12 | k = 16 | mesh |
+|---|---|---|---|---|---|---|
+| Airfoil | 0.0801 ± 0.0029 | 0.0216 ± 0.0010 | 0.0186 ± 0.0003 | 0.0178 ± 0.0010 | **0.0172 ± 0.0002** | 0.0218 ± 0.0010 |
+| CylinderFlow | 0.2114 ± 0.0157 | 0.1926 ± 0.0156 | 0.2118 ± 0.0028 | 0.2280 ± 0.0262 | 0.2209 ± 0.0196 | **0.1895 ± 0.0247** |
+| DeformingPlate | 0.2727 ± 0.0453 | 0.2507 ± 0.1386 | 0.3186 ± 0.0276 | 0.4905 ± 0.2285 | 0.2475 ± 0.0687 | **0.2336 ± 0.1412** |
+| FlagSimple | 0.4661 ± 0.1265 | 0.3544 ± 0.0338 | 0.3415 ± 0.0280 | 0.3393 ± 0.0140 | **0.3385 ± 0.0305** | 0.3904 ± 0.0522 |
+
+Paired t-tests (consecutive k and k vs. mesh) are in
+[`figures/significance_report.txt`](figures/significance_report.txt).
+
+| Rel. ℓ2 vs. k | Memory / step time vs. k | Accuracy vs. cost |
+|---|---|---|
+| ![](figures/fig_rell2_vs_k.png) | ![](figures/fig_compute_vs_k.png) | ![](figures/fig_pareto.png) |
+
+---
+
+## Repository structure
 
 ```
 mgn_sensitivity/
+├── src/                         # PyTorch MeshGraphNet implementation
+│   ├── common.py                #   NodeType enum, cells → mesh edges
+│   ├── graph_builder.py         #   k-NN (KDTree) / native-mesh connectivity + edge features
+│   ├── dataset.py               #   TFRecord loader, per-dataset specs (noise, features)
+│   ├── model.py                 #   EncodeProcessDecode + online normalizer
+│   ├── train.py                 #   training loop, masked loss, resumable checkpoints
+│   └── evaluate.py              #   ground-truth rollout evaluation, cost tracking
 │
 ├── configs/
-│   └── base.yaml                    # shared hyperparameters (lr, steps, eval)
-│
-├── src/
-│   ├── graph_builder.py             # k-NN / mesh connectivity + edge features
-│   ├── dataset.py                   # TFRecord loader → PyTorch tensors
-│   ├── model.py                     # EncodeProcessDecode + OnlineNormalizer
-│   ├── train.py                     # training loop, masked loss, checkpointing
-│   └── evaluate.py                  # rollout evaluation, CostTracker
+│   ├── base.yaml                # shared hyperparameters (all runs)
+│   └── generate_configs.py
 │
 ├── scripts/
-│   ├── setup.sh                     # [STEP 0] create conda env, install deps
-│   ├── test_smoke.py                # [VERIFY] 22 unit tests, no data required
-│   ├── pilot.sh                     # [STEP 1] single run: airfoil k=6 seed=0
-│   ├── run_full_sweep.sh            # [STEP 2a] 60 runs, sequential
-│   ├── run_slurm.sh                 # [STEP 2b] 60 runs, SLURM job array
-│   ├── collect_and_report.sh        # [STEP 3] aggregate → CSV + LaTeX
-│   ├── run_connectivity.py          # Python runner (called by .sh scripts)
-│   └── collect_results.py           # Python aggregator (called by .sh scripts)
+│   ├── setup.sh                 # create the conda env
+│   ├── test_smoke.py            # unit/smoke tests, no data required
+│   ├── pilot.sh, pilot_dp.sh    # single short pilot runs
+│   ├── run_connectivity.py      # single-run entry point (called by all drivers)
+│   ├── run_full_sweep.sh        # k-NN sweep, local, sequential
+│   ├── run_baseline_sweep.sh    # native-mesh baseline, local, sequential
+│   ├── run_airfoil_retrain.sh   # Airfoil v2 runs (+ test-split eval), local GPUs
+│   ├── evaluate_checkpoint.py   # score a checkpoint on any split → eval_{split}_{ckpt}.json
+│   ├── collect_results.py       # runs → summary_table.csv / aggregated.csv / LaTeX
+│   ├── collect_and_report.sh    # wrapper around collect_results.py
+│   ├── ablation_analysis.py     # post-hoc ablations reported in the paper
+│   └── slurm/                   # SLURM equivalents of the drivers above
 │
-├── meshgraphnets/                   # DeepMind reference code (TF1 + Sonnet)
-│   ├── core_model.py                # EncodeProcessDecode reference
-│   ├── cfd_model.py                 # airfoil / cylinder_flow reference
-│   ├── cloth_model.py               # flag_simple reference
-│   ├── normalization.py             # Normalizer reference
-│   └── common.py                    # NodeType enum, triangles_to_edges
+├── plot/
+│   ├── make_sensitivity_plots.py   # matplotlib figures + significance report
+│   └── make_tikz_figures.py        # pgfplots/TikZ versions used in the paper
 │
-├── data/
-│   ├── airfoil/        meta.json  train.tfrecord  valid.tfrecord  test.tfrecord
-│   ├── cylinder_flow/  meta.json  ...
-│   └── flag_simple/    meta.json  ...
+├── figures/                     # generated figures (PDF/PNG, TikZ), significance report
+│   └── v1_only/                 #   superseded figures with the v1 Airfoil runs
 │
-├── results/
-│   └── connectivity/
-│       └── knn_k{k}_{dataset}/seed{s}/
-│           ├── history.json          # train loss + val RMSE per step
-│           ├── graph_stats.json      # num_edges, density, avg_degree
-│           ├── checkpoint_best.pt
-│           ├── checkpoint_step{N}.pt # periodic checkpoints (kill-safe)
-│           └── checkpoint_final.pt
-│
-└── logs/                            # per-run .log files + sweep summary
+└── results/
+    ├── summary_table.csv        # one row per (dataset, connectivity, k, seed): 72 rows
+    ├── aggregated.csv           # mean ± std over seeds (paper tables)
+    ├── airfoil_v2_test.csv      # Airfoil v2 runs scored on the held-out test split
+    ├── connectivity/            # per-run JSON for the sweep + mesh baseline
+    ├── airfoil_v2/              # per-run JSON for the Airfoil v2 runs
+    └── v1_only/                 # superseded tables with the v1 Airfoil runs
 ```
+
+Each run folder `results/<root>/{knn_k{k},mesh_baseline}_{dataset}/seed{s}/` contains:
+
+- `history.json`: training loss and validation metrics.
+- `graph_stats.json`: number of edges, average degree and density.
+- Airfoil v2 only: `eval_test_{best,final}.json`.
+
+Model checkpoints (~50 GB) and training logs are not included.
+
+> **Airfoil v1 vs. v2.** The first Airfoil runs used CylinderFlow's training noise
+> (σ = 0.02), which is negligible at Airfoil's velocity scale. They were also
+> validated with a flawed rollout metric. Airfoil was therefore retrained ("v2")
+> with σ = 10 and the ground-truth rollout metric. The paper and the top-level
+> CSVs/figures use v2: `collect_results.py --override_dir results/airfoil_v2`
+> replaces the v1 Airfoil rows. The v1 outputs are kept in `*/v1_only/` for
+> transparency.
 
 ---
 
-## Quickstart
+## Setup
 
-### Step 0 — Setup (once)
+Tested with Python 3.11, PyTorch 2.12 (CUDA 13.0), TensorFlow-CPU 2.21 (TFRecord
+I/O only), SciPy 1.17, NumPy 2.4. The paper's runs used one NVIDIA Quadro RTX
+8000 (48 GB) per run.
 
 ```bash
-chmod +x scripts/*.sh
-./scripts/setup.sh
-conda activate mgn_sensitivity
+chmod +x scripts/*.sh scripts/slurm/*.sh
+./scripts/setup.sh                 # creates the 'mgn_sensitivity' conda env
+conda activate mgn_sensitivity     # (or: pip install -r requirements.txt)
 ```
 
-The script creates a fresh `mgn_sensitivity` conda env, installs PyTorch
-2.4.1+cu121 (or the versions in `setup.sh`), `tensorflow-cpu`, and all
-dependencies, then explicitly removes Triton and runs a self-test.
+The scripts look for conda in `${HOME}/miniconda3`. Set `CONDA_BASE=/path/to/conda`
+if yours is elsewhere. Before submitting the SLURM scripts, edit their
+`#SBATCH --partition`, `--mail-user` and `--time` lines.
 
-### Step 0.5 — Smoke test (no data required)
+> Triton is intentionally not installed and training runs in PyTorch eager mode
+> (`TORCHDYNAMO_DISABLE=1`). Triton crashes at import when `tensorflow-cpu` is
+> loaded in the same process.
+
+### Data
+
+Download the four datasets with DeepMind's
+[`download_dataset.sh`](https://github.com/google-deepmind/deepmind-research/tree/master/meshgraphnets)
+into `data/`:
+
+```
+data/{airfoil,cylinder_flow,deforming_plate,flag_simple}/  meta.json  train.tfrecord  valid.tfrecord  test.tfrecord
+```
+
+### Smoke test (no data needed)
 
 ```bash
-export TORCHDYNAMO_DISABLE=1
-export TORCH_COMPILE_DISABLE=1
+export TORCHDYNAMO_DISABLE=1 TORCH_COMPILE_DISABLE=1
 python scripts/test_smoke.py
 ```
 
-Runs 22 synthetic tests covering MLP depth, OnlineNormalizer, graph builder,
-forward shapes for all three datasets, backward pass, Trainer (20-step loop +
-checkpoint resume), and rollout evaluation. Should print `22 passed`.
-
-### Step 1 — Pilot (~10–15 min on RTX 3060)
-
-```bash
-./scripts/pilot.sh
-```
-
-Runs airfoil / k=6 / seed=0 for 10 000 steps with 50 training trajectories.
-On success, creates `results/connectivity/knn_k6_airfoil/seed0/history.json`.
-
-Override options:
-```bash
-DATASET=cylinder_flow K=9 SEED=1 ./scripts/pilot.sh
-TOTAL_STEPS=5000 MAX_TRAJECTORIES=10 ./scripts/pilot.sh   # faster debug run
-```
-
-### Step 2a — Full sweep, single machine (~8 hrs on A100)
-
-```bash
-./scripts/run_full_sweep.sh
-```
-
-Runs 5 k-values × 4 datasets × 3 seeds = **60 runs** sequentially.
-Idempotent — completed runs (with `history.json`) are skipped automatically.
-Safe to kill and restart.
-
-```bash
-TOTAL_STEPS=500000 ./scripts/run_full_sweep.sh   # fewer steps
-DEVICE=cpu ./scripts/run_full_sweep.sh            # force CPU
-```
-
-### Step 2b — Full sweep, HPC cluster (~1 hr parallel)
-
-```bash
-sbatch scripts/run_slurm.sh
-```
-
-Submits 60 SLURM array tasks, one GPU per task.
-Edit `--partition`, `--gres`, `--time`, and `--mail-user` at the top of
-`scripts/run_slurm.sh` before submitting.
-
-### Step 3 — Collect results
-
-```bash
-./scripts/collect_and_report.sh
-```
-
-Produces:
-- `results/summary_table.csv` — raw per-seed metrics
-- `results/aggregated.csv` — mean ± std across seeds
-- LaTeX table printed to console
-
 ---
 
-## Model architecture
+## Reproducing the paper
 
-The PyTorch model in `src/model.py` is a faithful port of
-`meshgraphnets/core_model.py` (EncodeProcessDecode) with dataset-specific
-input/output sizes from `cfd_model.py` and `cloth_model.py`.
+Every driver is **idempotent**: finished runs (with `history.json`) are skipped.
+Every driver is also **resumable**: an interrupted run restarts from its latest
+`checkpoint_step*.pt`. One 10⁶-step run takes 15–36 h, about 1,300 GPU-hours in total.
 
-### Input features
+| Step | Local | SLURM |
+|---|---|---|
+| Pilot | `./scripts/pilot.sh` | `sbatch scripts/slurm/pilot_slurm.sh` |
+| k-NN sweep (60 runs) | `./scripts/run_full_sweep.sh` | `sbatch scripts/slurm/run_slurm.sh` (array) |
+| Mesh baseline (12 runs) | `./scripts/run_baseline_sweep.sh` | `sbatch scripts/slurm/run_baseline_slurm.sh` |
+| Airfoil v2 (18 runs + test eval) | `GPUS=0,1 ./scripts/run_airfoil_retrain.sh` | `sbatch scripts/slurm/run_airfoil_retrain_slurm.sh` |
+| Aggregate | `./scripts/collect_and_report.sh` | `sbatch scripts/slurm/collect_results_slrum.sh` |
 
-| Dataset | Node features | Size | Edge features | Size |
-|---------|--------------|------|---------------|------|
-| airfoil | velocity(t) + node_type_onehot | 2+9=**11** | rel\_mesh\_pos + dist | **3** |
-| cylinder\_flow | velocity(t) + node\_type\_onehot | 2+9=**11** | rel\_mesh\_pos + dist | **3** |
-| flag\_simple | (world\_pos[t]−world\_pos[t−1]) + node\_type\_onehot | 3+9=**12** | rel\_mesh\_pos + dist | **3** |
-
-Node type is one-hot encoded with `NodeType.SIZE = 9` (matches `common.py`).
-
-### Targets (delta prediction)
-
-| Dataset | Target | Formula |
-|---------|--------|---------|
-| airfoil / cylinder\_flow | velocity change | `vel[t+1] − vel[t]` |
-| flag\_simple | acceleration (Verlet) | `pos[t+1] − 2·pos[t] + pos[t−1]` |
-
-The model predicts **deltas**, not absolute values. The output normalizer
-normalizes the target before computing the loss and is inverted at inference
-to recover physical units.
-
-### Loss function
-
-```
-loss = mean_{free nodes} ( sum_dims (network_output − normalize(target_delta))² )
-```
-
-Loss mask: only `NORMAL (0)` and `OUTFLOW (5)` nodes contribute gradients.
-Boundary, obstacle, and inflow nodes are excluded (matches `cfd_model.py:82–85`).
-
-### Rollout integration
-
-```
-# CFD:
-new_velocity = cur_velocity + output_normalizer.inverse(network_output)
-
-# Cloth (Verlet):
-new_world_pos = 2·cur_pos − prev_pos + output_normalizer.inverse(network_output)
-```
-
-### Hyperparameters (base.yaml)
-
-| Parameter | Value |
-|-----------|-------|
-| Message passing steps | 15 |
-| Latent size | 128 |
-| MLP layers per block | 2 |
-| Learning rate | 1e-4 |
-| LR decay | ×0.1 over 5M steps |
-| Total steps | 1 000 000 |
-| Eval every | 10 000 steps |
-| AMP (GPU only) | fp16 |
-
----
-
-## Connectivity variants
-
-| k | Edges per node | Notes |
-|---|---------------|-------|
-| 3 | 3.0 | Very sparse |
-| 6 | 6.0 | Typical mesh density — baseline |
-| 9 | 9.0 | Wider receptive field |
-| 12 | 12.0 | Dense — may over-smooth |
-| 16 | 16.0 | Very dense — likely over-smooths |
-
-k-NN graphs are built from `mesh_pos` (static) using `scipy.spatial.KDTree`
-(O(N log N)). Edge features are `sender_pos − receiver_pos` displacement
-plus Euclidean norm, matching the DeepMind sign convention.
-
----
-
-## Checkpoint resume
-
-Training is kill-safe. Periodic checkpoints are written every `save_every`
-steps (default 50 000; pilot uses 2 000). On restart, the latest
-`checkpoint_step{N}.pt` is automatically detected and training resumes from
-step N+1 with the same model, optimizer, scheduler, and history.
-
----
-
-## Single-run command
+Single run:
 
 ```bash
-export TORCHDYNAMO_DISABLE=1
-export TORCH_COMPILE_DISABLE=1
 python scripts/run_connectivity.py \
-    --dataset cylinder_flow --k 9 --seed 1 \
+    --dataset cylinder_flow --connectivity knn --k 9 --seed 1 \
     --data_dir data/ --results_dir results/connectivity \
     --base_config configs/base.yaml --model_module src.model \
     --total_steps 1000000 --device cuda
+# native mesh baseline: --connectivity mesh (no --k)
 ```
-# mgn_sensitivity
+
+### Regenerate tables, figures and ablations from the shipped results (no GPU)
+
+```bash
+python scripts/collect_results.py --results_dir results/connectivity \
+       --override_dir results/airfoil_v2 --output_dir results
+python plot/make_sensitivity_plots.py results/summary_table.csv -o figures/
+python plot/make_tikz_figures.py      results/summary_table.csv -o figures/tikz
+python scripts/ablation_analysis.py
+```
+
+`collect_results.py` reads `history.json`/`graph_stats.json`, which are shipped.
+The plotting and ablation scripts only need the CSVs and the shipped `history.json` files.
+
+---
+
+## Model and training
+
+A PyTorch port of DeepMind's MeshGraphNets (EncodeProcessDecode). The architecture
+and hyperparameters are identical across all connectivity conditions. Only the
+graph changes.
+
+| Model & loss | | Optimization & evaluation | |
+|---|---|---|---|
+| Message passing | 15 steps | Optimizer | Adam, lr 1e-4, exp. decay |
+| Latent size | 128 | Training | 10⁶ steps, batch 1 |
+| MLPs | 2 hidden layers, LayerNorm | Grad clip / precision | 1.0 / fp16 AMP |
+| Normalization | online mean/std | Rollout | 50 steps; RMSE, rel. ℓ2 |
+| Parameters | ≈ 2.33 M | Validation | every 10⁴ steps |
+| Loss | MSE on free nodes (NORMAL, OUTFLOW) | Seeds | 0, 1, 2 |
+
+- **Connectivity.** k-NN graphs are built on `mesh_pos` with `scipy.spatial.KDTree`.
+  They have k directed edges per node, with self-loops excluded. The mesh
+  baseline uses the dataset's own `cells` (triangles/tetrahedra → deduplicated
+  two-way edges). Edge features are the relative `mesh_pos` displacement and its
+  norm: D = 3 for the 2-D meshes, D = 4 for DeformingPlate.
+- **Targets.** For CFD datasets the model predicts the velocity change
+  `v[t+1] − v[t]`. For cloth and solid datasets it predicts the acceleration
+  `x[t+1] − 2x[t] + x[t−1]` (Verlet). Predictions are de-normalized and
+  integrated during rollout.
+- **Training noise.** Gaussian noise is added to the inputs of normal nodes, as
+  in MGN. The per-dataset σ and γ are in `src/dataset.py::DATASET_SPECS`.
+
+---
+
+## Citation
+
+```bibtex
+@inproceedings{mgn_sensitivity_ida2027,
+  title     = {How Much Connectivity Does MeshGraphNet Need? Revisiting $k$-NN Graph Construction},
+  booktitle = {Advances in Intelligent Data Analysis (IDA 2027)},
+  series    = {Lecture Notes in Computer Science},
+  publisher = {Springer},
+  year      = {2027}
+}
+```
+
+## Acknowledgements
+
+Built on [MeshGraphNets](https://github.com/google-deepmind/deepmind-research/tree/master/meshgraphnets)
+(Pfaff et al., ICLR 2021) and its public datasets.

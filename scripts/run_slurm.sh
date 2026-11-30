@@ -33,7 +33,7 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem-per-cpu=8G
 #SBATCH --mail-type=END,FAIL
-
+#SBATCH --mail-user=your.email@example.com
 
 set -euo pipefail
 
@@ -43,14 +43,14 @@ export TORCH_COMPILE_DISABLE=1
 # ---------------------------------------------------------------------------
 # Activate the conda environment
 # ---------------------------------------------------------------------------
-CONDA_BASE="${CONDA_BASE:-/home/cril/miniconda3}"
+CONDA_BASE="${CONDA_BASE:-${HOME}/miniconda3}"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_NAME:-mgn_sensitivity}"
 
 # Option B: module system (HPC clusters without conda)
 # module load python/3.11 cuda/12.4 cudnn/9.0
 
-CONDA_BASE="${CONDA_BASE:-/home/cril/miniconda3}"
+CONDA_BASE="${CONDA_BASE:-${HOME}/miniconda3}"
 ENV_NAME="${CONDA_ENV_NAME:-mgn_sensitivity}"
 PYTHON="${PYTHON:-${CONDA_BASE}/envs/${ENV_NAME}/bin/python}"
 

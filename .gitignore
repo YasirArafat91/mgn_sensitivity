@@ -1,36 +1,41 @@
 # =============================================================================
-# Whitelist policy — only these are tracked:
-#   scripts/          training, eval, analysis, t-test code
-#   configs/           hyperparameters per dataset/k
-#   results/           aggregated CSVs matching paper tables
-#   README.md          setup + reproduction instructions
-#   requirements.txt
-# Everything else is ignored.
+# Allow-list policy: only the code, configs and aggregated results that
+# accompany the IDA 2027 paper are tracked. Everything else is ignored.
+#
+#   src/        model, graph construction, data loading, training, evaluation
+#   scripts/    experiment drivers (local + SLURM), aggregation, analyses
+#   configs/    shared hyperparameters
+#   plot/       figure generation (matplotlib + pgfplots/TikZ)
+#   figures/    generated paper figures + significance report
+#   results/    aggregated CSVs and small per-run JSON summaries
 # =============================================================================
 
 # Ignore every top-level entry by default ...
 /*
 
 # ... then re-include the allow-listed paths.
+!/src/
 !/scripts/
-!src/
 !/configs/
+!/plot/
+!/figures/
 !/results/
-!figures/
 !/README.md
 !/requirements.txt
 !/.gitignore
 
-# -------------------------------------------------------------------------
-# Within results/: keep only the aggregated paper-table CSVs — not the raw
-# per-run outputs (checkpoints, history.json, logs), which are regenerated
-# by re-running the sweep, not something to version.
-# -------------------------------------------------------------------------
-results/connectivity/
+# -----------------------------------------------------------------------------
+# results/: keep the aggregated CSVs and the per-run JSON summaries
+# (history.json, graph_stats.json, eval_test_*.json, ~16 MB in total) that the
+# plot and ablation scripts read. Model checkpoints are NOT tracked (~50 GB).
+# -----------------------------------------------------------------------------
+results/**/checkpoint*.pt
+results/**/*_pilot/
+results/**/*.out
 
-# -------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 # Never track these, even inside the allow-listed directories.
-# -------------------------------------------------------------------------
+# -----------------------------------------------------------------------------
 
 # Python
 __pycache__/
@@ -38,7 +43,8 @@ __pycache__/
 *$py.class
 .ipynb_checkpoints/
 
-# Model / dataset binaries
+# Datasets and model binaries
+data/
 *.tar
 *.tar.gz
 *.tgz
@@ -46,9 +52,9 @@ __pycache__/
 *.bz2
 *.7z
 *.rar
+*.zip
 *.pt
 *.pth
-*.pth.tar
 *.ckpt
 *.h5
 *.pb
@@ -57,10 +63,28 @@ __pycache__/
 *.npy
 *.npz
 
-# Logs
+# Logs (cluster/job logs stay local)
+logs/
 *.log
 slurm-*.out
 slurm-*.err
+
+# Environments and tooling
+.venv/
+venv/
+.env
+.env.*
+.claude/
+.vscode/
+.idea/
+
+# LaTeX build artefacts (if the paper sources are kept locally)
+*.aux
+*.bbl
+*.blg
+*.synctex.gz
+*.fdb_latexmk
+*.fls
 
 # OS / editor cruft
 .DS_Store

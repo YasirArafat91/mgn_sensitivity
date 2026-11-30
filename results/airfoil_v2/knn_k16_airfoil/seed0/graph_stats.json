@@ -1,0 +1,9 @@
+{
+  "k": 16,
+  "dataset": "airfoil",
+  "num_nodes": 5233,
+  "num_edges": 83728,
+  "density": 16.0,
+  "avg_degree": 16.0,
+  "max_degree": 16
+}

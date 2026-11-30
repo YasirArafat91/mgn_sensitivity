@@ -93,6 +93,9 @@ def parse_args():
                    help="'knn' sweeps --k (default); 'mesh' runs the original "
                         "DeepMind mesh-edge baseline (src/common.py::cells_to_edges) "
                         "— --k is ignored in that mode.")
+    p.add_argument("--noise_scale", type=float, default=None,
+                   help="Override the dataset's training-noise std "
+                        "(src/dataset.py::DATASET_SPECS noise_scale)")
     return p.parse_args()
 
 
@@ -133,6 +136,7 @@ def run_single(
     total_steps_override: int | None = None,
     save_every_override:  int | None = None,
     max_trajectories:     int | None = None,
+    noise_scale:          float | None = None,
 ):
     exp_name  = "mesh_baseline" if connectivity == "mesh" else f"knn_k{k}"
     run_label = f"{exp_name}_{dataset_name}/seed{seed}"
@@ -176,7 +180,9 @@ def run_single(
     val_max  = max(10, max_trajectories // 10) if max_trajectories else None
     train_ds = MeshDataset(ds_dir, dataset_name, split="train",
                            graph_builder=builder, fraction=1.0, seed=seed,
-                           max_trajectories=max_trajectories)
+                           max_trajectories=max_trajectories,
+                           noise_scale=noise_scale)
+    print(f"  train noise : scale={train_ds.spec['noise_scale']}  gamma={train_ds.spec['noise_gamma']}")
     val_ds   = MeshDataset(ds_dir, dataset_name, split="valid",
                            graph_builder=builder, fraction=1.0, seed=seed,
                            max_trajectories=val_max)
@@ -249,6 +255,7 @@ def main():
                     total_steps_override=args.total_steps,
                     save_every_override=args.save_every,
                     max_trajectories=args.max_trajectories,
+                    noise_scale=args.noise_scale,
                 )
                 done += 1
                 print(f"[Progress] {done}/{total} runs done.\n")

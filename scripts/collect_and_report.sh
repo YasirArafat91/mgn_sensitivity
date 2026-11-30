@@ -42,8 +42,14 @@ if [ "${N_DONE}" -eq 0 ]; then
     exit 0
 fi
 
+# Airfoil was retrained (v2: velocity-scaled noise, corrected rollout metric);
+# its runs supersede the v1 Airfoil runs in results/connectivity.
+OVERRIDE_ARGS=()
+[ -d "${PROJECT_ROOT}/results/airfoil_v2" ] && OVERRIDE_ARGS=(--override_dir "${PROJECT_ROOT}/results/airfoil_v2")
+
 "${PYTHON}" scripts/collect_results.py \
     --results_dir "${RESULTS_DIR}" \
+    "${OVERRIDE_ARGS[@]}" \
     --output_dir  "${OUTPUT_DIR}"
 
 echo ""

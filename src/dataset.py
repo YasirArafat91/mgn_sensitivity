@@ -60,7 +60,12 @@ DATASET_SPECS = {
         "dynamic_field": "velocity",        # [T, N, 2] — input feature + target base
         "target_type":   "velocity_change", # predict Δv  (matches cfd_model.py)
         "pos_field":     "mesh_pos",
-        "noise_scale":   0.02,
+        # Airfoil velocities are O(100) m/s with per-step |Δv| ≈ 2 m/s, so
+        # cylinder_flow's 0.02 is ~1% of one step's change — effectively no
+        # noise (output-normalizer std came out 1.94 = raw Δv). 10.0 follows
+        # the MeshGraphNets paper's Airfoil velocity noise and restores the
+        # noise/Δv ratio (~5×) cylinder_flow trains with (0.02 / 0.0026 ≈ 8×).
+        "noise_scale":   10.0,
         "noise_gamma":   1.0,
     },
     "cylinder_flow": {
@@ -198,6 +203,7 @@ class MeshDataset(Dataset):
         seed:              int                    = 0,
         max_trajectories:  Optional[int]          = None,
         add_noise:         bool                   = True,
+        noise_scale:       Optional[float]        = None,
     ):
         if dataset_name not in DATASET_SPECS:
             raise ValueError(
@@ -205,7 +211,9 @@ class MeshDataset(Dataset):
                 f"Choose from {list(DATASET_SPECS.keys())}."
             )
 
-        self.spec          = DATASET_SPECS[dataset_name]
+        self.spec          = dict(DATASET_SPECS[dataset_name])
+        if noise_scale is not None:
+            self.spec["noise_scale"] = float(noise_scale)
         self.graph_builder = graph_builder or GraphBuilder({"type": "knn", "k": 6})
         self.split         = split
         self.add_noise     = add_noise and split == "train"
@@ -254,6 +262,38 @@ class MeshDataset(Dataset):
 
     def __len__(self) -> int:
         return len(self._frame_index)
+
+    # ------------------------------------------------------------------
+    # Rollout ground truth (used by src/evaluate.py::evaluate_dataset)
+    # ------------------------------------------------------------------
+
+    def rollout_indices(self, n: int, steps: int) -> list[int]:
+        """
+        Up to `n` frame indices spread evenly over ALL trajectories and over
+        time, restricted to start frames t that have `steps` true future
+        frames (t + steps <= T - 1). Deterministic, so every validation pass
+        scores the same rollouts.
+        """
+        valid = [
+            i for i, (ti, t) in enumerate(self._frame_index)
+            if t + steps <= self.trajectories[ti][self.spec["dynamic_field"]].shape[0] - 1
+        ]
+        if not valid or n <= 0:
+            return []
+        if n >= len(valid):
+            return valid
+        picks = np.linspace(0, len(valid) - 1, n).round().astype(int)
+        return [valid[p] for p in picks]
+
+    def rollout_ground_truth(self, idx: int, steps: int) -> torch.Tensor:
+        """
+        True dynamic field (velocity for CFD, world_pos for cloth/plate) at
+        frames t+1 … t+steps for frame index `idx` → [steps, N, F]. Never
+        noised — this is what a rollout from frame t must reproduce.
+        """
+        ti, t = self._frame_index[idx]
+        dyn   = self.trajectories[ti][self.spec["dynamic_field"]]
+        return torch.tensor(dyn[t + 1 : t + 1 + steps].astype(np.float32))
 
     # ------------------------------------------------------------------
     # Training noise (port of meshgraphnets/dataset.py::split_and_preprocess)

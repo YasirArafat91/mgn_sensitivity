@@ -1,0 +1,9 @@
+{
+  "k": null,
+  "dataset": "cylinder_flow",
+  "num_nodes": 1876,
+  "num_edges": 10788,
+  "density": 5.750533049040512,
+  "avg_degree": 5.750533103942871,
+  "max_degree": 8
+}

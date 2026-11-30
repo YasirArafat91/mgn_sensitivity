@@ -3,29 +3,37 @@
 # scripts/slurm/run_baseline_slurm.sh
 # Step 2b — Original MeshGraphNet (DeepMind mesh-edge) baseline, HPC (Slurm).
 #
-# Submits the 4 datasets as a SLURM array (one GPU per task, run in parallel).
-# Each task runs its dataset's 3 seeds sequentially — no k dimension here,
-# since 'mesh' connectivity is fixed (taken verbatim from the dataset's own
-# `cells` via src/common.py::cells_to_edges), unlike the k-NN sweep.
+# Submits the 12 (dataset, seed) runs as a SLURM array — ONE run per task,
+# one GPU per task, all in parallel (subject to cluster scheduling). No k
+# dimension here, since 'mesh' connectivity is fixed (taken verbatim from the
+# dataset's own `cells` via src/common.py::cells_to_edges).
+#
+# One run per task (not 3 seeds sequentially per task) because a single
+# 1M-step run takes ~17–24 h, so 3 sequential seeds (~52–70 h) exceed the
+# 48 h at which job 12761884 was killed. With one run per task, each task
+# finishes well inside --time even if the cluster caps jobs at 48 h.
 #
 # SLURM array mapping:
-#   task 0–3   →  dataset_idx
-#   datasets   : airfoil, cylinder_flow, flag_simple, deforming_plate  (4 datasets)
-#   seeds      : 0, 1, 2   (run sequentially within each task)
-#   total      : 4 tasks in parallel × 3 seeds sequential = 12 runs
+#   task_id    = dataset_idx * 3 + seed
+#   datasets   : airfoil(0-2), cylinder_flow(3-5), flag_simple(6-8),
+#                deforming_plate(9-11)
+#   seeds      : 0, 1, 2
+#   total      : 12 tasks = 12 runs
 #
 # Properties:
-#   Idempotent   — runs with existing history.json are skipped automatically.
-#   Safe to kill — restart and it picks up from the last incomplete run/seed.
-#   Per-run logs → logs/run_mesh_{dataset}_seed{s}.log
-#   Per-task log → logs/baseline_slurm_<jobid>_<taskid>.log
+#   Idempotent   — a task whose history.json exists exits immediately.
+#   Resumable    — an unfinished run resumes from its latest
+#                  checkpoint_step*.pt (see src/train.py::_find_resume_checkpoint).
+#   Per-run logs → logs/run_mesh_{dataset}_seed{s}.log   (overwritten each attempt)
+#   Per-task log → logs/baseline_slurm_<arrayjobid>_<taskid>.log
 #
 # Usage:
-#   sbatch scripts/slurm/run_baseline_slurm.sh
+#   sbatch scripts/slurm/run_baseline_slurm.sh                  # all 12 (finished ones skip)
+#   sbatch --array=2,5,8,11 scripts/slurm/run_baseline_slurm.sh # only the seed-2 runs
 #
 # Monitor:
 #   squeue -u $USER
-#   tail -f logs/baseline_slurm_<jobid>_<taskid>.log
+#   tail -f logs/baseline_slurm_<arrayjobid>_<taskid>.log
 #
 # Overrides:
 #   TOTAL_STEPS=500000 sbatch scripts/slurm/run_baseline_slurm.sh
@@ -38,16 +46,18 @@
 # =============================================================================
 
 #SBATCH --job-name=mgn_mesh_baseline
-#SBATCH --array=0-3
+#SBATCH --array=0-11
 #SBATCH --output=logs/baseline_slurm_%A_%a.log
 #SBATCH --error=logs/baseline_slurm_%A_%a.log
 #SBATCH --time=72:00:00
 #SBATCH --partition=quad_rtx_8000
-#SBATCH --gres=gpu:1
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
-#SBATCH --mem-per-cpu=8G
+#SBATCH --mem=32G
+#SBATCH --gres=gpu:1
 #SBATCH --mail-type=END,FAIL
-
+#SBATCH --mail-user=your.email@example.com
 
 set -euo pipefail
 
@@ -58,7 +68,7 @@ export PYTHONUNBUFFERED=1
 # ---------------------------------------------------------------------------
 # Activate the conda environment
 # ---------------------------------------------------------------------------
-CONDA_BASE="${CONDA_BASE:-/home/cril/arafat/miniconda3}"
+CONDA_BASE="${CONDA_BASE:-${HOME}/miniconda3}"
 source "${CONDA_BASE}/etc/profile.d/conda.sh"
 conda activate "${CONDA_ENV_NAME:-mgn_sensitivity}"
 
@@ -89,42 +99,63 @@ fi
 mkdir -p "${LOG_DIR}"
 
 # ---------------------------------------------------------------------------
-# Decode SLURM task ID → dataset  (one dataset per array task, in parallel)
+# Decode SLURM task ID → (dataset, seed)
 # ---------------------------------------------------------------------------
 DATASETS=("airfoil" "cylinder_flow" "flag_simple" "deforming_plate")
 SEEDS=(0 1 2)
+N_SEEDS=${#SEEDS[@]}
+N_TASKS=$(( ${#DATASETS[@]} * N_SEEDS ))
 
 TASK_ID=${SLURM_ARRAY_TASK_ID:-0}
-DATASET="${DATASETS[$TASK_ID]}"
+if [ "${TASK_ID}" -ge "${N_TASKS}" ]; then
+    echo "ERROR: array task ${TASK_ID} out of range (0–$((N_TASKS-1)))" >&2
+    exit 1
+fi
+DATASET="${DATASETS[$(( TASK_ID / N_SEEDS ))]}"
+SEED="${SEEDS[$(( TASK_ID % N_SEEDS ))]}"
 
 TOTAL_STEPS="${TOTAL_STEPS:-1000000}"
 SAVE_EVERY="${SAVE_EVERY:-50000}"
 DEVICE="${DEVICE:-cuda}"
 
-TASK_LOG="${LOG_DIR}/baseline_slurm_${SLURM_JOB_ID:-local}_${TASK_ID}.log"
-TOTAL_RUNS=${#SEEDS[@]}
-COMPLETED=0
-SKIPPED=0
-FAILED=0
+RUN_NAME="mesh_baseline_${DATASET}/seed${SEED}"
+OUT_DIR="${RESULTS_DIR}/mesh_baseline_${DATASET}/seed${SEED}"
+DONE_FLAG="${OUT_DIR}/history.json"
+RUN_LOG="${LOG_DIR}/run_mesh_${DATASET}_seed${SEED}.log"
 
 # ---------------------------------------------------------------------------
-_log() { echo "$*" | tee -a "${TASK_LOG}"; }
+# stdout/stderr already go to the SLURM --output file (the per-task log), so
+# _log only echoes — tee-ing into that same file again duplicated every line.
+# ---------------------------------------------------------------------------
+_log() { echo "$*"; }
 
 _log "============================================================"
 _log "  MeshGraphNet — Mesh-Edge Baseline (Slurm array task)"
 _log "  node         : $(hostname)"
-_log "  job id       : ${SLURM_JOB_ID:-local}"
-_log "  array task   : ${TASK_ID} / 3"
-_log "  dataset      : ${DATASET}"
+_log "  job id       : ${SLURM_ARRAY_JOB_ID:-local}_${TASK_ID} (${SLURM_JOB_ID:-local})"
+_log "  array task   : ${TASK_ID} / $((N_TASKS-1))"
+_log "  run          : ${RUN_NAME}"
 _log "  connectivity : mesh (original DeepMind edges)"
-_log "  seeds        : ${SEEDS[*]}"
 _log "  total_steps  : ${TOTAL_STEPS}"
 _log "  save_every   : ${SAVE_EVERY}"
 _log "  device       : ${DEVICE}"
 _log "  gpu          : ${CUDA_VISIBLE_DEVICES:-not set}"
-_log "  task log     : ${TASK_LOG}"
+_log "  run log      : ${RUN_LOG}"
 _log "  started      : $(date)"
 _log "============================================================"
+_log ""
+
+if [ -f "${DONE_FLAG}" ]; then
+    _log "[SKIP] ${RUN_NAME} — already complete (${DONE_FLAG})."
+    exit 0
+fi
+
+LATEST_CKPT=$(ls "${OUT_DIR}"/checkpoint_step*.pt 2>/dev/null | sort -V | tail -1 || true)
+if [ -n "${LATEST_CKPT}" ]; then
+    _log "  resume from  : $(basename "${LATEST_CKPT}")"
+else
+    _log "  resume from  : (none — starting from step 0)"
+fi
 _log ""
 
 _log "  GPU info:"
@@ -133,76 +164,38 @@ nvidia-smi --query-gpu=name,memory.total,driver_version \
 _log ""
 
 cd "${PROJECT_ROOT}"
-TASK_START=$(date +%s)
+RUN_START=$(date +%s)
 
-for SEED in "${SEEDS[@]}"; do
+# Overwrite the per-run log (as the full sweep does) — each attempt starts a
+# fresh log; training state itself resumes from the latest checkpoint.
+echo "################ attempt: job ${SLURM_ARRAY_JOB_ID:-local}_${TASK_ID} on $(hostname) at $(date) ################" \
+    > "${RUN_LOG}"
 
-    RUN_NAME="mesh_baseline_${DATASET}/seed${SEED}"
-    DONE_FLAG="${RESULTS_DIR}/mesh_baseline_${DATASET}/seed${SEED}/history.json"
-    RUN_LOG="${LOG_DIR}/run_mesh_${DATASET}_seed${SEED}.log"
+STATUS=0
+"${PYTHON}" scripts/run_connectivity.py \
+    --data_dir       data/ \
+    --results_dir    "${RESULTS_DIR}" \
+    --base_config    configs/base.yaml \
+    --model_module   src.model \
+    --dataset        "${DATASET}" \
+    --connectivity   mesh \
+    --seed           "${SEED}" \
+    --total_steps    "${TOTAL_STEPS}" \
+    --save_every     "${SAVE_EVERY}" \
+    --device         "${DEVICE}" \
+    2>&1 | tee -a "${RUN_LOG}" || STATUS=$?
 
-    if [ -f "${DONE_FLAG}" ]; then
-        _log "[SKIP ${COMPLETED}/${TOTAL_RUNS}] ${RUN_NAME} — already complete."
-        SKIPPED=$(( SKIPPED + 1 ))
-        COMPLETED=$(( COMPLETED + 1 ))
-        continue
-    fi
-
-    _log ""
-    _log "------------------------------------------------------------"
-    _log "[RUN $((COMPLETED+1))/${TOTAL_RUNS}] ${RUN_NAME}"
-    _log "  seed    : ${SEED}"
-    _log "  time    : $(date)"
-    _log "------------------------------------------------------------"
-
-    RUN_START=$(date +%s)
-
-    if "${PYTHON}" scripts/run_connectivity.py \
-        --data_dir       data/ \
-        --results_dir    "${RESULTS_DIR}" \
-        --base_config    configs/base.yaml \
-        --model_module   src.model \
-        --dataset        "${DATASET}" \
-        --connectivity   mesh \
-        --seed           "${SEED}" \
-        --total_steps    "${TOTAL_STEPS}" \
-        --save_every     "${SAVE_EVERY}" \
-        --device         "${DEVICE}" \
-        2>&1 | tee "${RUN_LOG}" | tee -a "${TASK_LOG}"; then
-
-        RUN_ELAPSED=$(( $(date +%s) - RUN_START ))
-        RUN_MIN=$(( RUN_ELAPSED / 60 ))
-        COMPLETED=$(( COMPLETED + 1 ))
-        _log "  status  : PASSED  (${RUN_MIN} min)"
-
-    else
-        RUN_ELAPSED=$(( $(date +%s) - RUN_START ))
-        RUN_MIN=$(( RUN_ELAPSED / 60 ))
-        FAILED=$(( FAILED + 1 ))
-        COMPLETED=$(( COMPLETED + 1 ))
-        _log "  status  : FAILED  (${RUN_MIN} min) — continuing to next seed."
-        _log "  log     : ${RUN_LOG}"
-    fi
-
-    _log "[Progress] ${COMPLETED}/${TOTAL_RUNS} done · ${FAILED} failed · ${SKIPPED} skipped."
-
-done
-
-TASK_ELAPSED=$(( $(date +%s) - TASK_START ))
-TASK_MIN=$(( TASK_ELAPSED / 60 ))
+RUN_MIN=$(( ($(date +%s) - RUN_START) / 60 ))
 
 _log ""
 _log "============================================================"
-_log "  Task ${TASK_ID} (${DATASET}) finished at $(date)"
-_log "  total time   : ${TASK_MIN} min"
-_log "  completed    : ${COMPLETED}/${TOTAL_RUNS}"
-_log "  skipped      : ${SKIPPED}"
-_log "  failed       : ${FAILED}"
-_log "  results      : ${RESULTS_DIR}/mesh_baseline_${DATASET}/"
+if [ "${STATUS}" -eq 0 ] && [ -f "${DONE_FLAG}" ]; then
+    _log "  ${RUN_NAME} PASSED  (${RUN_MIN} min)  at $(date)"
+else
+    _log "  ${RUN_NAME} FAILED  (exit ${STATUS}, ${RUN_MIN} min)  at $(date)"
+    _log "  log     : ${RUN_LOG}"
+fi
+_log "  results : ${OUT_DIR}"
 _log "============================================================"
 
-if [ "${FAILED}" -gt 0 ]; then
-    echo ""
-    echo "WARNING: ${FAILED} seed(s) failed for ${DATASET}. Check ${TASK_LOG} for details."
-    exit 1
-fi
+[ "${STATUS}" -eq 0 ] && [ -f "${DONE_FLAG}" ]

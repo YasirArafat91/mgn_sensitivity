@@ -32,14 +32,14 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem=16G
 #SBATCH --mail-type=END,FAIL
-
+#SBATCH --mail-user=your.email@example.com
 
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
 # Paths — adjust CONDA_BASE if conda is installed elsewhere on the cluster
 # ---------------------------------------------------------------------------
-CONDA_BASE="${CONDA_BASE:-/home/cril/miniconda3}"
+CONDA_BASE="${CONDA_BASE:-${HOME}/miniconda3}"
 ENV_NAME="${CONDA_ENV_NAME:-mgn_sensitivity}"
 PYTHON_VERSION="${PYTHON_VERSION:-3.11}"
 

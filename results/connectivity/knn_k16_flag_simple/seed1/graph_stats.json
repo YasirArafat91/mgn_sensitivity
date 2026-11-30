@@ -1,0 +1,9 @@
+{
+  "k": 16,
+  "dataset": "flag_simple",
+  "num_nodes": 1579,
+  "num_edges": 25264,
+  "density": 16.0,
+  "avg_degree": 16.0,
+  "max_degree": 16
+}

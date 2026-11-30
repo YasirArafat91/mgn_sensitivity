@@ -1,0 +1,9 @@
+{
+  "k": 12,
+  "dataset": "deforming_plate",
+  "num_nodes": 840,
+  "num_edges": 10080,
+  "density": 12.0,
+  "avg_degree": 12.0,
+  "max_degree": 12
+}

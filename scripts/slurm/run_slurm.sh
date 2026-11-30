@@ -39,7 +39,7 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --mem-per-cpu=8G
 #SBATCH --mail-type=END,FAIL
-
+#SBATCH --mail-user=your.email@example.com
 
 
 set -euo pipefail
@@ -51,7 +51,7 @@ export PYTHONUNBUFFERED=1
 # ---------------------------------------------------------------------------
 # Paths
 # ---------------------------------------------------------------------------
-CONDA_BASE="${CONDA_BASE:-/home/cril/arafat/miniconda3}"
+CONDA_BASE="${CONDA_BASE:-${HOME}/miniconda3}"
 ENV_NAME="${CONDA_ENV_NAME:-mgn_sensitivity}"
 PYTHON="${CONDA_BASE}/envs/${ENV_NAME}/bin/python"
 

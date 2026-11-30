@@ -5,7 +5,7 @@ Evaluation utilities for the connectivity sensitivity study.
 
 Public API
 ----------
-  evaluate_rollout(model, sample, rollout_steps, device) -> dict
+  evaluate_rollout(model, sample, rollout_steps, device, gt_future) -> dict
   evaluate_dataset(model, loader, rollout_steps, device, max_samples) -> dict
   CostTracker(device)  — wraps training steps to measure time + GPU memory
 """
@@ -17,6 +17,8 @@ from typing import Optional
 
 import numpy as np
 import torch
+
+from src.common import NodeType
 
 
 # ---------------------------------------------------------------------------
@@ -41,15 +43,32 @@ def relative_l2(
 # Rollout evaluation
 # ---------------------------------------------------------------------------
 
+def _free_node_mask(node_type: torch.Tensor, is_cloth: bool) -> torch.Tensor:
+    """
+    Nodes whose state the model integrates during a rollout — the same nodes
+    the training loss is computed on (train.py::_compute_loss):
+      CFD   : NORMAL | OUTFLOW   (cfd_model.py)
+      cloth : NORMAL             (cloth_model.py; HANDLE etc. are kinematic)
+    Every other node (INFLOW, AIRFOIL, WALL_BOUNDARY, OBSTACLE, HANDLE) is a
+    boundary condition and is held at ground truth, as in DeepMind's
+    run_model.py rollout.
+    """
+    mask = node_type == NodeType.NORMAL
+    if not is_cloth:
+        mask = mask | (node_type == NodeType.OUTFLOW)
+    return mask
+
+
 @torch.no_grad()
 def evaluate_rollout(
     model:         torch.nn.Module,
     sample:        dict,
     rollout_steps: int,
     device:        torch.device,
+    gt_future:     Optional[torch.Tensor] = None,
 ) -> dict:
     """
-    Autoregressively rolls out for `rollout_steps` steps.
+    Autoregressively rolls out for `rollout_steps` steps from frame t.
 
     The model predicts a *delta* (velocity change for CFD, acceleration for
     cloth).  The output normalizer is inverted to recover the physical delta,
@@ -61,11 +80,14 @@ def evaluate_rollout(
     Cloth integration (Verlet):
         new_world_pos = 2*cur_pos - prev_pos + output_normalizer.inverse(raw)
 
-    Each rollout step compares the integrated prediction against the
-    ground-truth state at t+1.  For steps 1+ the model is fed its own
-    previous output — measuring how far predictions drift from the single
-    reference frame at t+1.  A proper per-step trajectory comparison would
-    require loading full sequences (not individual frames).
+    gt_future : [rollout_steps, N, F] true field at t+1 … t+rollout_steps
+        (MeshDataset.rollout_ground_truth). Rollout step k is scored against
+        gt_future[k], and boundary nodes (see _free_node_mask) are reset to
+        gt_future[k] after each step.
+        When None (synthetic samples without a trajectory, e.g.
+        scripts/test_smoke.py) every step is scored against the single
+        frame t+1 and all nodes are integrated — only meaningful for
+        step 1.
 
     Returns
     -------
@@ -95,15 +117,21 @@ def evaluate_rollout(
     use_norm  = hasattr(model, "output_normalizer") and model.use_normalizer
     T_out     = tgt_delta.shape[-1]
 
-    # Ground-truth absolute state at t+1 (integrate from reference frame)
-    if cur_field is not None:
+    if gt_future is not None:
+        gt_future = gt_future.to(device)
+        rollout_steps = min(rollout_steps, gt_future.shape[0])
+        node_type = sample.get("node_type")
+        free = (_free_node_mask(node_type.to(device), is_cloth)
+                if node_type is not None else None)
+    else:
+        free = None
+
+    if cur_field is not None and gt_future is None:
         if is_cloth:
             gt_field = 2 * cur_field - prev_field + tgt_delta
         else:
             gt_field = cur_field + tgt_delta
     else:
-        # Legacy: sample has no cur_field (e.g. synthetic smoke-test data).
-        # Fall back to comparing raw model output against tgt_delta directly.
         gt_field = None
 
     current_nf   = nf.clone()
@@ -112,42 +140,40 @@ def evaluate_rollout(
 
     rmse_steps, rel_l2_steps = [], []
 
-    for _ in range(rollout_steps):
+    for step in range(rollout_steps):
         raw = model(current_nf, ei, ea)
 
-        # Denormalize to recover physical delta
         if use_norm:
             delta = model.output_normalizer.inverse(raw)
         else:
             delta = raw
 
         if current_cur is not None:
-            # Integrate
             if is_cloth:
                 new_field = 2 * current_cur - current_prev + delta
             else:
                 new_field = current_cur + delta
 
-            ref = gt_field
+            if gt_future is not None:
+                ref = gt_future[step]
+                if free is not None:
+                    new_field = torch.where(free.unsqueeze(-1), new_field, ref)
+            else:
+                ref = gt_field
         else:
-            # Synthetic / legacy path — no integration context
             new_field = delta
             ref       = tgt_delta
 
         rmse_steps.append(rmse(new_field, ref))
         rel_l2_steps.append(relative_l2(new_field, ref))
 
-        # Update node features for next step
         new_nf = current_nf.clone()
         if is_cloth:
-            # Cloth node feature is velocity = world_pos[t] - world_pos[t-1]
             new_nf[:, :T_out] = new_field - current_cur
         else:
-            # CFD node feature is velocity
             new_nf[:, :T_out] = new_field
         current_nf = new_nf
 
-        # Advance integrator state
         if is_cloth:
             current_prev = current_cur
         current_cur = new_field
@@ -177,6 +203,12 @@ def evaluate_dataset(
     """
     Rollout evaluation aggregated over multiple samples.
 
+    When dataloader.dataset is a MeshDataset, the `max_samples` start frames
+    are spread evenly over all trajectories and time
+    (MeshDataset.rollout_indices) and each rollout is scored against the true
+    future frames. Otherwise (synthetic loaders) the first `max_samples`
+    batches are used with the single-reference fallback of evaluate_rollout.
+
     Returns
     -------
     dict:
@@ -191,17 +223,26 @@ def evaluate_dataset(
     all_rmse, all_rel_l2 = [], []
     rmse_curves, rel_l2_curves = [], []
 
-    n = 0
-    for batch in dataloader:
-        if n >= max_samples:
-            break
-        sample = batch[0] if isinstance(batch, list) else batch
-        result = evaluate_rollout(model, sample, rollout_steps, device)
+    dataset = getattr(dataloader, "dataset", None)
+    if hasattr(dataset, "rollout_indices"):
+        items = (
+            (dataset[i], dataset.rollout_ground_truth(i, rollout_steps))
+            for i in dataset.rollout_indices(max_samples, rollout_steps)
+        )
+    else:
+        def _batches():
+            for n, batch in enumerate(dataloader):
+                if n >= max_samples:
+                    return
+                yield (batch[0] if isinstance(batch, list) else batch), None
+        items = _batches()
+
+    for sample, gt_future in items:
+        result = evaluate_rollout(model, sample, rollout_steps, device, gt_future)
         all_rmse.append(result["mean_rmse"])
         all_rel_l2.append(result["mean_rel_l2"])
         rmse_curves.append(result["rmse_per_step"])
         rel_l2_curves.append(result["rel_l2_per_step"])
-        n += 1
 
     return {
         "mean_rmse":    float(np.mean(all_rmse)),
@@ -210,7 +251,7 @@ def evaluate_dataset(
         "std_rel_l2":   float(np.std(all_rel_l2)),
         "rmse_curve":   np.mean(rmse_curves, axis=0).tolist(),
         "rel_l2_curve": np.mean(rel_l2_curves, axis=0).tolist(),
-        "n_samples":    n,
+        "n_samples":    len(all_rmse),
     }
 
 

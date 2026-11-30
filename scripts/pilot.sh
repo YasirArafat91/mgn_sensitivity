@@ -24,7 +24,7 @@ export TORCH_COMPILE_DISABLE=1
 export PYTHONUNBUFFERED=1
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONDA_BASE="${CONDA_BASE:-/home/cril/miniconda3}"
+CONDA_BASE="${CONDA_BASE:-${HOME}/miniconda3}"
 ENV_NAME="${CONDA_ENV_NAME:-mgn_sensitivity}"
 PYTHON="${PYTHON:-${CONDA_BASE}/envs/${ENV_NAME}/bin/python}"
 
