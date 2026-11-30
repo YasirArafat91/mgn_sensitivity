@@ -110,7 +110,6 @@ mgn_sensitivity/
 │   └── make_tikz_figures.py        # pgfplots/TikZ versions used in the paper
 │
 ├── figures/                     # generated figures (PDF/PNG, TikZ), significance report
-│   └── v1_only/                 #   superseded figures with the v1 Airfoil runs
 │
 └── results/
     ├── summary_table.csv        # one row per (dataset, connectivity, k, seed): 72 rows
@@ -134,7 +133,7 @@ Model checkpoints (~50 GB) and training logs are not included.
 > validated with a flawed rollout metric. Airfoil was therefore retrained ("v2")
 > with σ = 10 and the ground-truth rollout metric. The paper and the top-level
 > CSVs/figures use v2: `collect_results.py --override_dir results/airfoil_v2`
-> replaces the v1 Airfoil rows. The v1 outputs are kept in `*/v1_only/` for
+> replaces the v1 Airfoil rows. The v1 tables are kept in `results/v1_only/` for
 > transparency.
 
 ---
