@@ -116,8 +116,7 @@ mgn_sensitivity/
     ├── aggregated.csv           # mean ± std over seeds (paper tables)
     ├── airfoil_v2_test.csv      # Airfoil v2 runs scored on the held-out test split
     ├── connectivity/            # per-run JSON for the sweep + mesh baseline
-    ├── airfoil_v2/              # per-run JSON for the Airfoil v2 runs
-    └── v1_only/                 # superseded tables with the v1 Airfoil runs
+    └── airfoil_v2/              # per-run JSON for the Airfoil v2 runs
 ```
 
 Each run folder `results/<root>/{knn_k{k},mesh_baseline}_{dataset}/seed{s}/` contains:
@@ -133,8 +132,7 @@ Model checkpoints (~50 GB) and training logs are not included.
 > validated with a flawed rollout metric. Airfoil was therefore retrained ("v2")
 > with σ = 10 and the ground-truth rollout metric. The paper and the top-level
 > CSVs/figures use v2: `collect_results.py --override_dir results/airfoil_v2`
-> replaces the v1 Airfoil rows. The v1 tables are kept in `results/v1_only/` for
-> transparency.
+> replaces the v1 Airfoil rows.
 
 ---
 
