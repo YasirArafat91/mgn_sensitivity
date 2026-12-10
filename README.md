@@ -1,8 +1,8 @@
 # How Much Connectivity Does MeshGraphNet Need? Revisiting k-NN Graph Construction
 
-Code, configurations and aggregated results for the IDA 2027 paper
-*"How Much Connectivity Does MeshGraphNet Need? Revisiting k-NN Graph Construction"*
-(Springer LNCS).
+Code, configurations and aggregated results for the paper
+*"How Much Connectivity Does MeshGraphNet Need? Revisiting k-NN Graph Construction"*,
+submitted to IDA 2027 (under review).
 
 **Md Yasir Arafat, Wissem Inoubli, Saïd Jabbour**<br>
 Centre de Recherche en Informatique de Lens (CRIL), Université d'Artois & CNRS, Lens, France
@@ -243,19 +243,6 @@ graph changes.
   in MGN. The per-dataset σ and γ are in `src/dataset.py::DATASET_SPECS`.
 
 ---
-
-## Citation
-
-```bibtex
-@inproceedings{arafat2027connectivity,
-  author    = {Arafat, Md Yasir and Inoubli, Wissem and Jabbour, Sa{\"i}d},
-  title     = {How Much Connectivity Does MeshGraphNet Need? Revisiting $k$-NN Graph Construction},
-  booktitle = {Advances in Intelligent Data Analysis (IDA 2027)},
-  series    = {Lecture Notes in Computer Science},
-  publisher = {Springer},
-  year      = {2027}
-}
-```
 
 ## Acknowledgements
 
